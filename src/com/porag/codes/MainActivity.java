@@ -96,6 +96,14 @@ public class MainActivity extends Activity {
     private float fontSp = 14f;
     private boolean applyingHistory = false;
     private boolean internalChange = false;
+    // v1.3 smart auto-indent: position of a just-typed '\n' awaiting its
+    // indent fix-up in afterTextChanged, plus a re-entrancy guard for the
+    // fix-up edit itself.
+    private int pendingNewlinePos = -1;
+    private boolean applyingAutoIndent = false;
+    // v1.3 friendly Bangla error hints: what was last run.
+    private String lastRunCode = "";
+    private String lastRunLang = "";
 
     private final Handler ui = new Handler();
     private Runnable pendingHighlight;
@@ -370,11 +378,27 @@ public class MainActivity extends Activity {
     private void attachEditorListeners() {
         editor.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-                if (!applyingHistory && !internalChange) { beforeChangeText = s.toString(); beforeChangeSel = editor.getSelectionStart(); }
+                if (!applyingHistory && !internalChange && !applyingAutoIndent) { beforeChangeText = s.toString(); beforeChangeSel = editor.getSelectionStart(); }
             }
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                // v1.3: a lone '\n' commit is how Enter arrives from the
+                // on-screen keyboard (and from hardware keys too). Remember
+                // it here; the indent is inserted in afterTextChanged, the
+                // one place where modifying the text is safe. A multi-char
+                // commit (paste, autocomplete) is not an Enter.
+                if (count == 1 && start >= 0 && start < s.length() && s.charAt(start) == '\n') {
+                    pendingNewlinePos = start;
+                } else {
+                    pendingNewlinePos = -1;
+                }
+            }
             @Override public void afterTextChanged(Editable s) {
-                if (!applyingHistory && !internalChange && beforeChangeText != null) {
+                if (!applyingAutoIndent && pendingNewlinePos >= 0) {
+                    int np = pendingNewlinePos;
+                    pendingNewlinePos = -1;
+                    applyAutoIndent(s, np);
+                }
+                if (!applyingHistory && !internalChange && !applyingAutoIndent && beforeChangeText != null) {
                     long now = System.currentTimeMillis();
                     if (now - lastUndoPush > 700 || Math.abs(s.length() - beforeChangeText.length()) > 12) {
                         undoStack.push(new Snap(beforeChangeText, beforeChangeSel));
@@ -395,6 +419,37 @@ public class MainActivity extends Activity {
         // selection changes too made the strip rebuild/hide at odd times (programmatic
         // selection changes, IME composing commits) — one of the v1 suggestion bugs.
         editor.onSelectionChangedCallback = () -> updateStatus();
+    }
+
+    /**
+     * v1.3 smart auto-indent. Runs right after a '\n' commit lands: computes
+     * the new line's indent with IndentHelper (block openers — ':' in Python,
+     * '{' in brace languages — get one extra level; other lines keep their
+     * indent) and inserts it as part of the SAME edit, so undo stays a
+     * single step back to the pre-Enter text (the nested change is flagged
+     * with applyingAutoIndent and never touches the undo snapshots).
+     */
+    private void applyAutoIndent(Editable s, int newlinePos) {
+        try {
+            if (newlinePos < 0 || newlinePos >= s.length()) return;
+            if (s.charAt(newlinePos) != '\n') return;
+            // Only when the cursor really is right after the newline
+            // (a plain Enter), never for background/programmatic edits.
+            if (editor.getSelectionStart() != newlinePos + 1
+                    || editor.getSelectionEnd() != newlinePos + 1) return;
+            String indent = IndentHelper.indentAfterNewline(
+                    s.toString(), newlinePos, IndentHelper.modeForLanguage(lang.name));
+            if (indent.isEmpty()) return;
+            applyingAutoIndent = true;
+            try {
+                s.insert(newlinePos + 1, indent);
+            } finally {
+                applyingAutoIndent = false;
+            }
+            editor.setSelection(newlinePos + 1 + indent.length());
+        } catch (Exception ignored) {
+            applyingAutoIndent = false;
+        }
     }
 
     private void scheduleHighlight(long delay) {
@@ -902,6 +957,12 @@ public class MainActivity extends Activity {
                     sb.append(err);
                 }
                 String s = sb.toString().trim();
+                // v1.3: for a failed Python run, append a short Bangla hint
+                // below the (unchanged) original error text.
+                if (!err.isEmpty() && "Python".equals(lastRunLang)) {
+                    String hint = ErrorHints.hintFor(err, lastRunCode);
+                    if (hint != null && !s.isEmpty()) s = s + "\n\n" + hint;
+                }
                 finishRunUi(s.isEmpty() ? "(Program finished with no output)" : s);
                 // reload so the next run starts from a completely clean state
                 runnerReady = false;
@@ -966,6 +1027,8 @@ public class MainActivity extends Activity {
         if (runBusy) return;
         if (lang.kind == Languages.KIND_MARKUP) { previewHtml(); return; }
         final String code = editor.getText().toString();
+        lastRunCode = code;
+        lastRunLang = lang.name;
         if (lang.name.equals("Python")) { runOffline("runPython", code); return; }
         if (lang.name.equals("JavaScript")) { runOffline("runJS", code); return; }
         final Integer jid = judge0Id(lang);
