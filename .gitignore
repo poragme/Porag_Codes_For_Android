@@ -1,0 +1,9 @@
+*.class
+*.apk
+*.idsig
+obj/
+gen/
+out/
+classes.dex
+compiled.zip
+local.properties

@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<script src="skulpt.min.js"></script>
+<script src="skulpt-stdlib.js"></script>
+</head>
+<body>
+<script>
+var PoragRun = (function () {
+    function decode64(b64) {
+        var bin = atob(b64);
+        try {
+            var bytes = new Uint8Array(bin.length);
+            for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            return new TextDecoder("utf-8").decode(bytes);
+        } catch (e) {
+            return decodeURIComponent(escape(bin));
+        }
+    }
+
+    function send(out, err) {
+        if (window.PoragBridge && PoragBridge.onResult) {
+            PoragBridge.onResult(JSON.stringify({ out: out, err: err }));
+        }
+    }
+
+    function builtinRead(x) {
+        if (Sk.builtinFiles === undefined || Sk.builtinFiles["files"][x] === undefined) {
+            throw "File not found: '" + x + "'";
+        }
+        return Sk.builtinFiles["files"][x];
+    }
+
+    // ---- Python input() support ----
+    // Skulpt's file.$readline wraps a Promise returned from inputfun in a
+    // Sk.promise Suspension, which asyncToPromise already knows how to
+    // resume. So inputfun returns a Promise that stays pending until the
+    // Android side shows its input dialog and calls resolveInput(id, value).
+    var inputSeq = 0;
+    var pendingInputs = {}; // id -> Promise resolve function
+
+    function resolveInput(id, value) {
+        var r = pendingInputs[id];
+        if (r) {
+            delete pendingInputs[id];
+            r(value === null || value === undefined ? "" : String(value));
+        }
+    }
+
+    function inputfun(prompt) {
+        return new Promise(function (resolve) {
+            var id = ++inputSeq;
+            pendingInputs[id] = resolve;
+            if (window.PoragBridge && PoragBridge.requestInput) {
+                try {
+                    PoragBridge.requestInput(String(prompt || ""), id);
+                } catch (e) {
+                    delete pendingInputs[id];
+                    resolve("");
+                }
+            } else {
+                // No native bridge (should not happen in the app): do not hang.
+                delete pendingInputs[id];
+                resolve("");
+            }
+        });
+    }
+
+    // ---- Python, fully offline via Skulpt ----
+    function runPython(b64) {
+        var code = decode64(b64);
+        var chunks = [];
+        function outf(text) { chunks.push(text); }
+        // Abandon any input promise left over from a previous run.
+        for (var k in pendingInputs) { pendingInputs[k](""); }
+        pendingInputs = {};
+        try {
+            var cfg = {
+                output: outf,
+                read: builtinRead,
+                inputfun: inputfun,
+                inputfunTakesPrompt: true
+            };
+            if (typeof Sk.python3 !== "undefined") cfg.__future__ = Sk.python3;
+            Sk.configure(cfg);
+            // importMainWithBody may return a module, throw, or return a
+            // Suspension; asyncToPromise normalises all three into a Promise.
+            var promise = Sk.misceval.asyncToPromise(function () {
+                return Sk.importMainWithBody("<stdin>", false, code, true);
+            });
+            promise.then(function () {
+                send(chunks.join(""), "");
+            }, function (e) {
+                send(chunks.join(""), (e && e.toString) ? e.toString() : String(e));
+            });
+        } catch (e) {
+            send(chunks.join(""), (e && e.toString) ? e.toString() : String(e));
+        }
+    }
+
+    // ---- JavaScript, fully offline in this WebView ----
+    function fmtVal(a) {
+        if (typeof a === "string") return a;
+        if (a === null) return "null";
+        if (a === undefined) return "undefined";
+        try {
+            var s = JSON.stringify(a);
+            if (typeof s === "string") return s;
+        } catch (e) { }
+        return String(a);
+    }
+
+    function runJS(b64) {
+        var code = decode64(b64);
+        var lines = [];
+        var oldLog = console.log, oldErr = console.error, oldWarn = console.warn;
+        function cap() { lines.push(Array.prototype.map.call(arguments, fmtVal).join(" ")); }
+        console.log = cap; console.error = cap; console.warn = cap;
+        var err = "";
+        try {
+            (0, eval)(code);
+        } catch (e) {
+            err = (e && e.toString) ? e.toString() : String(e);
+        }
+        console.log = oldLog; console.error = oldErr; console.warn = oldWarn;
+        send(lines.join("\n"), err);
+    }
+
+    return { runPython: runPython, runJS: runJS, resolveInput: resolveInput };
+})();
+</script>
+</body>
+</html>
