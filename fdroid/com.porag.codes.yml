@@ -1,0 +1,27 @@
+# Draft F-Droid metadata for Porag Codes (for fdroiddata submission / RFP)
+Categories:
+  - Development
+License: MIT
+AuthorName: Porag Apps
+SourceCode: https://github.com/poragme/Porag_Codes_For_Android
+IssueTracker: https://github.com/poragme/Porag_Codes_For_Android/issues
+Changelog: https://github.com/poragme/Porag_Codes_For_Android/releases
+
+AutoName: Porag Codes
+
+RepoType: git
+Repo: https://github.com/poragme/Porag_Codes_For_Android.git
+
+Builds:
+  - versionName: '1.3'
+    versionCode: 4
+    commit: v1.3
+    # Plain Java + Android SDK, no Gradle/AndroidX. Manual pipeline:
+    # aapt2 compile/link -> javac -> d8 -> zipalign -> apksigner
+    # (see README "Building" section). A standard Gradle build may be
+    # added for F-Droid's build server if reviewers prefer it.
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: '1.3'
+CurrentVersionCode: 4

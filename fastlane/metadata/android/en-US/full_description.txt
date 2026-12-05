@@ -1,0 +1,12 @@
+Porag Codes is a free, open-source Android code editor by Porag Apps.
+
+Features:
+• 28 languages with syntax highlighting: Python, HTML, HTML5, CSS, JavaScript, TypeScript, Java, Kotlin, C, C++, C#, Go, Rust, Bash, Shell, PHP, Ruby, Swift, Dart, SQL, XML, JSON, YAML, Lua, Perl, R, Scala, Markdown
+• Auto-suggestions while you type — keywords, builtins, methods and snippets, offered in the right context
+• Python runs fully offline on the device (Skulpt engine), including working input() via an on-screen dialog
+• JavaScript runs offline with console.log captured; HTML gets a live preview
+• Other languages (C, C++, Go, Rust, Java, Kotlin, C#, PHP, Ruby, Bash, Lua, Perl, R, Scala, SQL, TypeScript) run online through the free Judge0 CE compiler — this is the only feature that needs internet, and INTERNET is the app's only permission
+• Auto-indent, friendly Bangla error hints for common Python mistakes, line numbers, symbol bar, find, undo/redo, font-size control
+• Open/save real files via the Android Storage Access Framework (no storage permission)
+
+Source code (MIT): https://github.com/poragme/Porag_Codes_For_Android

@@ -1,0 +1,1 @@
+Auto-indent after if/for/def lines, and friendly Bangla hints for common Python errors.
